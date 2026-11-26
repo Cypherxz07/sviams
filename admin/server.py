@@ -26,16 +26,53 @@ def auth(f):
     return wrapper
 
 PAGE = """
-<!doctype html><title>SVIAMS Admin</title>
+<!doctype html>
+<html><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SVIAMS Admin</title>
 <style>
-body{font-family:sans-serif;margin:20px;max-width:900px}
-table{border-collapse:collapse;width:100%;margin-bottom:24px}
-td,th{border:1px solid #ccc;padding:6px;text-align:left}
-th{background:#eee} nav a{margin-right:14px}
-</style>
-<nav><a href="/">Tags</a><a href="/visits">Visits</a><a href="/events">Events</a><a href="/export">Export</a></nav>
-{{ body|safe }}
+:root{--g:#14532d;--g2:#166534;--g3:#22c55e;--bg:#f0f5f1;--line:#dce6de}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,Segoe UI,Arial,sans-serif;background:var(--bg);color:#1f2937}
+header{background:var(--g);color:#fff;padding:14px 24px;display:flex;align-items:center;gap:12px;border-bottom:4px solid var(--g3)}
+header b{font-size:20px;letter-spacing:.5px} header span{opacity:.75;font-size:13px}
+.wrap{display:flex;min-height:calc(100vh - 64px)}
+nav{width:200px;background:#fff;border-right:1px solid var(--line);padding:16px 0;flex-shrink:0}
+nav a{display:block;padding:11px 24px;color:#374151;text-decoration:none;font-weight:500;border-left:4px solid transparent}
+nav a:hover{background:#ecf7ef}
+nav a.on{background:#e3f4e8;color:var(--g);border-left-color:var(--g3);font-weight:600}
+main{flex:1;padding:24px;min-width:0}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:20px;box-shadow:0 1px 3px rgba(0,0,0,.05);overflow-x:auto}
+h2{margin:0 0 16px;color:var(--g);font-size:22px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{background:var(--g2);color:#fff;text-align:left;padding:10px;font-weight:600}
+td{padding:9px 10px;border-bottom:1px solid var(--line)}
+tr:nth-child(even) td{background:#f7fbf8} tr:hover td{background:#e9f7ee}
+input,select{padding:7px 9px;border:1px solid #bcc9bf;border-radius:6px;font-size:14px}
+input:focus,select:focus{outline:2px solid var(--g3);border-color:var(--g3)}
+button{background:var(--g2);color:#fff;border:0;border-radius:6px;padding:7px 14px;font-size:14px;cursor:pointer}
+button:hover{background:var(--g)}
+form{margin-bottom:14px}
+.b{display:inline-block;padding:2px 10px;border-radius:12px;font-size:12px;font-weight:600}
+.ok{background:#dcfce7;color:#166534}.warn{background:#fef3c7;color:#92400e}
+.bad{background:#fee2e2;color:#991b1b}.info{background:#dbeafe;color:#1e40af}.mut{background:#e5e7eb;color:#374151}
+@media(max-width:700px){.wrap{flex-direction:column}nav{width:100%;display:flex;overflow-x:auto;padding:0}nav a{border-left:0;border-bottom:3px solid transparent;white-space:nowrap;padding:12px 16px}nav a.on{border-bottom-color:var(--g3)}}
+</style></head><body>
+<header><b>SVIAMS</b><span>Smart Vehicle Identification and Access Management System</span></header>
+<div class="wrap">
+<nav>
+<a href="/" class="{{ 'on' if request.path=='/' }}">Tags</a>
+<a href="/visits" class="{{ 'on' if request.path=='/visits' }}">Visits</a>
+<a href="/events" class="{{ 'on' if request.path=='/events' }}">Events</a>
+<a href="/export" class="{{ 'on' if request.path=='/export' }}">Export</a>
+</nav>
+<main><div class="card">{{ body|safe }}</div></main>
+</div></body></html>
 """
+
+def badge(text, cls):
+    return f"<span class='b {cls}'>{esc(text)}</span>"
+TAG_CLS = {"available": "ok", "issued": "info", "lost": "bad"}
 
 @app.route("/")
 @auth
@@ -47,7 +84,7 @@ def tags():
         else:
             delete = (f"<form method=post action='/tags/{esc(t['uid'])}/delete' style='display:inline' "
                       f"onsubmit=\"return confirm('Delete this tag?')\"><button>Delete</button></form>")
-        rows += (f"<tr><td>{esc(t['uid'])}</td><td>{esc(t['label'] or '')}</td><td>{esc(t['status'])}</td>"
+        rows += (f"<tr><td>{esc(t['uid'])}</td><td>{esc(t['label'] or '')}</td><td>{badge(t['status'], TAG_CLS.get(t['status'], 'mut'))}</td>"
                  f"<td><form method=post action='/tags/{esc(t['uid'])}/status' style='display:inline'>"
                  f"<select name=status><option>available</option><option>lost</option></select>"
                  f"<button>Set</button></form></td><td>{delete}</td></tr>")
@@ -98,14 +135,14 @@ def visits():
             continue
         if only and not v["override"]:
             continue
-        flags = ("OVERRIDE " if v["override"] else "") + ("edited" if v["edited_by_guard"] else "")
+        flags = (badge("OVERRIDE", "warn") if v["override"] else "") + (badge("edited", "mut") if v["edited_by_guard"] else "")
         if v["exit_time"]:
             action = ""
         else:
             action = (f"<form method=post action='/visits/{v['id']}/close' style='display:inline' "
                       f"onsubmit=\"return confirm('Force exit this visit?')\"><button>Force exit</button></form>")
         rows += (f"<tr><td>{esc(v['plate'])}</td><td>{esc(v['tag_uid'])}</td>"
-                 f"<td>{v['entry_time']}</td><td>{v['exit_time'] or 'INSIDE'}</td>"
+                 f"<td>{v['entry_time']}</td><td>{v['exit_time'] or badge('INSIDE', 'ok')}</td>"
                  f"<td>{flags}</td><td>{action}</td></tr>")
     body = f"""<h2>Visits</h2>
     <form>Plate/Tag <input name=q value="{esc(q)}"> Date <input type=date name=date value="{esc(day)}">

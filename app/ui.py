@@ -1,8 +1,10 @@
 import subprocess
 from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtWidgets import (QStackedWidget, QWidget, QVBoxLayout, QGridLayout, QPushButton,
+from PyQt5.QtWidgets import (QApplication, QStackedWidget, QWidget, QVBoxLayout, QGridLayout, QPushButton,
                              QLabel, QLineEdit, QMessageBox, QSizePolicy)
 import db, recognizer, config, rfid
+import os, time
+CAPS = os.path.expanduser("~/sviams/caps")
 
 STYLE = """
 QPushButton{font-size:34px;padding:12px;border-radius:14px;background:#2d6cdf;color:white}
@@ -196,7 +198,11 @@ class MainWindow(QStackedWidget):
         self.keypad.hide()
         self.photo.show()
         self.setCurrentIndex(self.CONFIRM)
+        os.makedirs(CAPS, exist_ok=True)
+        recognizer._to_pil(image).save(f"{CAPS}/{int(time.time())}.jpg")
         self.photo.setPixmap(self.cam.to_pixmap(image, self.photo.size()))
+        self.conf_info.setText("Reading plate...")
+        QApplication.processEvents()
         r = recognizer.read_plate(image)
         self.plate, self.raw, self.conf = r["plate"], r["raw"], r["confidence"]
         self.plate_edit.setText(self.plate)
@@ -287,6 +293,7 @@ class MainWindow(QStackedWidget):
         box.setText("Power")
         shut = box.addButton("Shutdown", QMessageBox.AcceptRole)
         reb = box.addButton("Reboot", QMessageBox.AcceptRole)
+        close = box.addButton("Close app", QMessageBox.AcceptRole)
         box.addButton("Cancel", QMessageBox.RejectRole)
         box.exec_()
         clicked = box.clickedButton()
@@ -294,6 +301,9 @@ class MainWindow(QStackedWidget):
             self.run_power("-h")
         elif clicked is reb:
             self.run_power("-r")
+        elif clicked is close:
+            self.cam.pause()
+            QApplication.instance().quit()
 
     def run_power(self, flag):
         if config.DEV:
