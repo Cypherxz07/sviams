@@ -1,3 +1,4 @@
+import time
 from picamera2 import Picamera2
 from PyQt5.QtCore import QTimer, Qt
 from PyQt5.QtGui import QImage, QPixmap
@@ -10,6 +11,7 @@ class Camera:
             main={"size": (640, 480), "format": "RGB888"})
         self.still_cfg = self.picam2.create_still_configuration()
         self.picam2.configure(self.preview_cfg)
+        self.picam2.set_controls({"ExposureValue": -1.0})
         self.widget = QLabel()
         self.widget.setAlignment(Qt.AlignCenter)
         self.widget.setStyleSheet("background:black")
@@ -30,7 +32,10 @@ class Camera:
 
     def capture(self, callback):
         self.timer.stop()
-        arr = self.picam2.switch_mode_and_capture_array(self.still_cfg, "main")
+        self.picam2.switch_mode(self.still_cfg)
+        time.sleep(0.8)  # let auto-exposure settle
+        arr = self.picam2.capture_array("main")
+        self.picam2.switch_mode(self.preview_cfg)
         callback(arr)
 
     def resume(self):
