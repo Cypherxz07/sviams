@@ -1,8 +1,11 @@
+import logging
 import time
 from picamera2 import Picamera2
 from PyQt5.QtCore import QTimer, Qt
 from PyQt5.QtGui import QImage, QPixmap
 from PyQt5.QtWidgets import QLabel, QSizePolicy
+
+logger = logging.getLogger(__name__)
 
 class Camera:
     def __init__(self):
@@ -23,22 +26,38 @@ class Camera:
         self.picam2.start()        # about 12 fps
 
     def _update(self):
-        arr = self.picam2.capture_array("main")
-        h, w = arr.shape[:2]
-        img = QImage(arr.data, w, h, 3 * w, QImage.Format_BGR888)
-        pix = QPixmap.fromImage(img).scaled(
-            self.widget.size(), Qt.KeepAspectRatio, Qt.FastTransformation)
-        self.widget.setPixmap(pix)
+        try:
+            arr = self.picam2.capture_array("main")
+            if arr is None or arr.ndim != 3 or arr.shape[2] not in (3, 4):
+                raise RuntimeError("camera returned an invalid preview frame")
+            h, w = arr.shape[:2]
+            if h == 0 or w == 0:
+                raise RuntimeError("camera returned an empty preview frame")
+            img = QImage(arr.data, w, h, arr.strides[0], QImage.Format_BGR888)
+            pix = QPixmap.fromImage(img).scaled(
+                self.widget.size(), Qt.KeepAspectRatio, Qt.FastTransformation)
+            self.widget.setPixmap(pix)
+        except Exception:
+            logger.exception("Camera preview failed")
+            self.timer.stop()
+            self.widget.setText("Camera unavailable. Go back and retry.")
 
     def capture(self, callback):
         self.timer.stop()
-        self.picam2.switch_mode(self.still_cfg)
-        time.sleep(0.8)  # let auto-exposure settle
-        arr = self.picam2.capture_array("main")
-        self.picam2.switch_mode(self.preview_cfg)
+        try:
+            self.picam2.switch_mode(self.still_cfg)
+            time.sleep(0.8)  # let auto-exposure settle
+            arr = self.picam2.capture_array("main")
+            if arr is None or arr.ndim != 3 or arr.shape[2] not in (3, 4):
+                raise RuntimeError("camera returned an invalid still frame")
+            if arr.shape[0] == 0 or arr.shape[1] == 0:
+                raise RuntimeError("camera returned an empty still frame")
+        finally:
+            self.picam2.switch_mode(self.preview_cfg)
         callback(arr)
 
     def resume(self):
+        self.widget.setText("")
         self.timer.start(80)
 
     def pause(self):

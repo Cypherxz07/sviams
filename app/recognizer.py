@@ -16,19 +16,16 @@ def read_plate(image=None):
     if image is None:
         return {"plate": "", "raw": "", "confidence": 0.0}
     im = _to_pil(image).convert("RGB")
-    W, H = im.size
-    b = pe._detect(im)
-    if b is None:
+    box = pe._detect(im)
+    if box is None:
         return {"plate": "", "raw": "", "confidence": 0.0}
-    cx, cy, bw, bh = b
-    m = pe.MARGIN
-    box = (max(0, cx - bw/2*(1+m)), max(0, cy - bh/2*(1+m)),
-           min(W, cx + bw/2*(1+m)), min(H, cy + bh/2*(1+m)))
-    crop = im.crop(tuple(int(v) for v in box)).convert("L").resize((128, 64), Image.BILINEAR)
-    x = ((np.asarray(crop, np.float32) / 255. - .5) / .5)[None, None]
-    lg = pe.rea.run(None, {"x": x})[0][0]
-    e = np.exp(lg - lg.max(-1, keepdims=True))
-    pr = e / e.sum(-1, keepdims=True)
+    crop = pe._crop_box(im, box)
+    if crop is None:
+        return {"plate": "", "raw": "", "confidence": 0.0}
+    logits = pe._reader_logits(crop)
+    shifted = logits - logits.max(axis=-1, keepdims=True)
+    exp_logits = np.exp(shifted)
+    pr = exp_logits / exp_logits.sum(axis=-1, keepdims=True)
     idx = pr.argmax(-1)
     s, confs, prev = [], [], 0
     for t, k in enumerate(idx):
