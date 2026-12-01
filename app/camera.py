@@ -1,17 +1,25 @@
+import sys
 import time
 from picamera2 import Picamera2
+from picamera2 import controls as c
 from PyQt5.QtCore import QTimer, Qt
 from PyQt5.QtGui import QImage, QPixmap
 from PyQt5.QtWidgets import QLabel, QSizePolicy
+
+CTRL = {
+    "ExposureValue": -2.0,
+    "AeConstraintMode": c.AeConstraintModeEnum.Highlight,
+    "AeExposureMode": c.AeExposureModeEnum.Short,
+    "Sharpness": 1.5,
+}
 
 class Camera:
     def __init__(self):
         self.picam2 = Picamera2()
         self.preview_cfg = self.picam2.create_preview_configuration(
-            main={"size": (640, 480), "format": "RGB888"})
-        self.still_cfg = self.picam2.create_still_configuration()
+            main={"size": (640, 480), "format": "RGB888"}, controls=CTRL)
+        self.still_cfg = self.picam2.create_still_configuration(controls=CTRL)
         self.picam2.configure(self.preview_cfg)
-        self.picam2.set_controls({"ExposureValue": -1.0})
         self.widget = QLabel()
         self.widget.setAlignment(Qt.AlignCenter)
         self.widget.setStyleSheet("background:black")
@@ -33,7 +41,9 @@ class Camera:
     def capture(self, callback):
         self.timer.stop()
         self.picam2.switch_mode(self.still_cfg)
-        time.sleep(0.8)  # let auto-exposure settle
+        print(self.picam2.capture_metadata().get("ExposureTime"), file=sys.stderr)
+        for _ in range(5):
+            self.picam2.capture_array("main")
         arr = self.picam2.capture_array("main")
         self.picam2.switch_mode(self.preview_cfg)
         callback(arr)

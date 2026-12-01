@@ -17,7 +17,7 @@ def _detect(im):
     x = np.asarray(cv, np.float32).transpose(2, 0, 1)[None] / 255.
     o = det.run(None, {det.get_inputs()[0].name: x})[0][0]
     i = o[4].argmax()
-    if o[4, i] < 0.25: return None
+    if o[4, i] < 0.10: return None
     cx, cy, bw, bh = o[:4, i]
     return (cx - px) / r, (cy - py) / r, bw / r, bh / r
 
