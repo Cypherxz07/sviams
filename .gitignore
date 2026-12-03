@@ -8,3 +8,7 @@ test.jpg
 caps/
 app/*_old.py
 caps/
+models/old/
+models/plate_det.onnx
+models/plate_reader.onnx
+models/old/
