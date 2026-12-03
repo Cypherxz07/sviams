@@ -9,9 +9,8 @@ from PyQt5.QtWidgets import QLabel, QSizePolicy
 logger = logging.getLogger(__name__)
 
 CTRL = {
-    "ExposureValue": -2.0,
+    "ExposureValue": -0.5,
     "AeConstraintMode": c.AeConstraintModeEnum.Highlight,
-    "AeExposureMode": c.AeExposureModeEnum.Short,
     "Sharpness": 1.5,
 }
 
