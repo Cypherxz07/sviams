@@ -6,3 +6,5 @@ data/
 .env
 test.jpg
 caps/
+app/*_old.py
+caps/

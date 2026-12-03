@@ -1,3 +1,5 @@
+import logging
+import csv
 import subprocess
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import (QApplication, QStackedWidget, QWidget, QVBoxLayout, QGridLayout, QPushButton,
@@ -5,6 +7,7 @@ from PyQt5.QtWidgets import (QApplication, QStackedWidget, QWidget, QVBoxLayout,
 import db, recognizer, config, rfid
 import os, time
 CAPS = os.path.expanduser("~/sviams/caps")
+logger = logging.getLogger(__name__)
 
 STYLE = """
 QPushButton{font-size:34px;padding:12px;border-radius:14px;background:#2d6cdf;color:white}
@@ -55,6 +58,7 @@ class MainWindow(QStackedWidget):
         self.setStyleSheet(STYLE)
         self.mode = "entry"
         self.plate = self.raw = ""
+        self.stem = ""
         self.conf = 0.0
         self.edited = False
         self.visit_id = None
@@ -192,24 +196,50 @@ class MainWindow(QStackedWidget):
 
     # ---------- actions ----------
     def capture(self):
-        self.cam.capture(self.on_captured)
+        try:
+            self.cam.capture(self.on_captured)
+        except Exception:
+            logger.exception("Still capture failed")
+            self.cam.resume()
+            self.show_error("Camera capture failed. Check the camera and retry.")
 
     def on_captured(self, image):
         self.keypad.hide()
         self.photo.show()
         self.setCurrentIndex(self.CONFIRM)
-        os.makedirs(CAPS, exist_ok=True)
-        recognizer._to_pil(image).save(f"{CAPS}/{int(time.time())}.jpg")
-        self.photo.setPixmap(self.cam.to_pixmap(image, self.photo.size()))
-        self.conf_info.setText("Reading plate...")
-        QApplication.processEvents()
-        r = recognizer.read_plate(image)
+        try:
+            os.makedirs(CAPS, exist_ok=True)
+            self.stem = str(int(time.time()))
+            recognizer._to_pil(image).save(f"{CAPS}/{self.stem}.jpg")
+        except Exception:
+            logger.exception("Could not save captured image")
+        try:
+            self.photo.setPixmap(self.cam.to_pixmap(image, self.photo.size()))
+            self.conf_info.setText("Reading plate...")
+            QApplication.processEvents()
+            r = recognizer.read_plate(image)
+        except Exception:
+            logger.exception("Plate recognition failed")
+            self.plate = self.raw = ""
+            self.conf = 0.0
+            self.plate_edit.clear()
+            self.conf_info.setText("Recognition failed. Retake or enter the plate manually.")
+            return
         self.plate, self.raw, self.conf = r["plate"], r["raw"], r["confidence"]
+        self._log("read", self.plate)
         self.plate_edit.setText(self.plate)
         if self.conf >= config.CONF_OK:
             self.conf_info.setText(f"High confidence ({self.conf:.0%})")
         else:
             self.conf_info.setText(f"LOW confidence ({self.conf:.0%}). Check carefully.")
+
+    def _log(self, event, plate, edited=""):
+        new = not os.path.exists(f"{CAPS}/log.csv")
+        with open(f"{CAPS}/log.csv", "a", newline="") as f:
+            w = csv.writer(f)
+            if new:
+                w.writerow(["file", "event", "raw", "plate", "conf", "edited"])
+            w.writerow([f"{self.stem}.jpg", event, self.raw, plate, f"{self.conf:.3f}", edited])
 
     def confirm_plate(self):
         typed = self.plate_edit.text().strip().upper().replace(" ", "")
@@ -217,6 +247,7 @@ class MainWindow(QStackedWidget):
             return
         self.edited = typed != self.plate
         self.plate = typed
+        self._log("confirm", typed, int(typed != self.raw))
         self.uid_edit.clear()
         self.setCurrentIndex(self.TAG)
         self.tag_timer.start(200)
@@ -227,16 +258,29 @@ class MainWindow(QStackedWidget):
         self.photo.setVisible(not show)
 
     def poll_tag(self):
-        uid = rfid.read_uid()
+        try:
+            uid = rfid.read_uid()
+        except Exception:
+            logger.exception("RFID polling failed")
+            self.tag_timer.stop()
+            self.show_error("RFID reader unavailable. Return and retry.")
+            return
         if uid:
             self.tag_timer.stop()
-            self.handle_tag(uid)
+            self._handle_tag_safely(uid)
 
     def process_tag(self):  # typed-UID fallback button
         uid = self.uid_edit.text().strip().upper()
         if uid:
             self.tag_timer.stop()
+            self._handle_tag_safely(uid)
+
+    def _handle_tag_safely(self, uid):
+        try:
             self.handle_tag(uid)
+        except Exception:
+            logger.exception("Tag processing failed")
+            self.show_error("Could not process this tag. Check the system and retry.")
 
     def handle_tag(self, uid):
         self.visit_id = None
@@ -263,6 +307,9 @@ class MainWindow(QStackedWidget):
         self.override_btn.setVisible(can_override)
         self.setCurrentIndex(self.RESULT)
 
+    def show_error(self, text):
+        QMessageBox.warning(self, "SVIAMS error", text)
+
     def override(self):
         db.complete_exit(self.visit_id, override=True)
         self.show_result(True, "Override logged.\nExit recorded.")
@@ -279,13 +326,25 @@ class MainWindow(QStackedWidget):
         self.go_home()
 
     def poll_register(self):
-        uid = rfid.read_uid()
+        try:
+            uid = rfid.read_uid()
+        except Exception:
+            logger.exception("RFID registration polling failed")
+            self.reg_timer.stop()
+            self.reg_lbl.setText("RFID reader unavailable. Go back and retry.")
+            return
         if uid and uid != self.reg_last:
-            if db.get_tag(uid):
-                self.reg_lbl.setText(f"{uid}\nAlready registered")
-            else:
-                db.add_tag(uid, f"Tag {len(db.list_tags()) + 1}")
-                self.reg_lbl.setText(f"{uid}\nRegistered. Tap another or go Back.")
+            try:
+                if db.get_tag(uid):
+                    self.reg_lbl.setText(f"{uid}\nAlready registered")
+                else:
+                    db.add_tag(uid, f"Tag {len(db.list_tags()) + 1}")
+                    self.reg_lbl.setText(f"{uid}\nRegistered. Tap another or go Back.")
+            except Exception:
+                logger.exception("Tag registration failed")
+                self.reg_timer.stop()
+                self.reg_lbl.setText("Could not register tag. Check the system and retry.")
+                return
         self.reg_last = uid
 
     def power_menu(self):
