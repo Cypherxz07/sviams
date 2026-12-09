@@ -30,12 +30,21 @@ def _probs(logits):
     e = np.exp(logits - logits.max(axis=-1, keepdims=True))
     return e / e.sum(axis=-1, keepdims=True)
 
+def _pad(im, s):
+    W, H = im.size
+    c = Image.new("RGB", (int(W*s), int(H*s)), (114, 114, 114))
+    c.paste(im, ((c.width - W)//2, (c.height - H)//2))
+    return c
+
 def read_plate(image=None):
     empty = {"plate": "", "raw": "", "confidence": 0.0}
     if image is None:
         return empty
     im = _to_pil(image).convert("RGB")
     box = pe._detect(im)
+    if box is None:
+        im = _pad(im, 2.0)
+        box = pe._detect(im)
     if box is None:
         return empty
     crop = pe._crop_box(im, box)
